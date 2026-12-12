@@ -1,6 +1,14 @@
-import { validateProps } from '../props';
+import { generateKeyPairSync } from 'crypto';
+
+import { propWarnings, validateProps } from '../props';
 
 const valid = { iosDeploymentKey: 'ios-key', androidDeploymentKey: 'android-key' };
+const pem = '-----BEGIN PUBLIC KEY-----\nabc\n-----END PUBLIC KEY-----';
+const { privateKey } = generateKeyPairSync('rsa', {
+  modulusLength: 2048,
+  publicKeyEncoding: { type: 'spki', format: 'pem' },
+  privateKeyEncoding: { type: 'pkcs1', format: 'pem' },
+});
 
 describe('validateProps', () => {
   it('accepts minimal valid props', () => {
@@ -44,16 +52,70 @@ describe('validateProps', () => {
     expect(() => validateProps({ ...valid, serverUrl: ' ' })).toThrow(/serverUrl/);
   });
 
-  it('accepts a PEM public key', () => {
-    const pem = '-----BEGIN PUBLIC KEY-----\nabc\n-----END PUBLIC KEY-----';
-    expect(validateProps({ ...valid, publicKey: pem }).publicKey).toBe(pem);
+  it('returns the public keys it was given', () => {
+    const keys = { publicKey: pem, additionalPublicKeys: [pem] };
+    expect(validateProps({ ...valid, ...keys })).toMatchObject(keys);
   });
 
-  it('rejects a public key that is not PEM', () => {
-    expect(() => validateProps({ ...valid, publicKey: 'abc' })).toThrow(/publicKey/);
+  it('leaves key props from missing environment variables for prebuild to judge', () => {
+    const keys = { publicKey: undefined, additionalPublicKeys: [undefined] };
+    expect(validateProps({ ...valid, ...keys })).toMatchObject(keys);
+  });
+
+  it.each([{ publicKey: 'abc' }, { publicKey: [pem] }, { publicKey: null }])('rejects %j', (keys) => {
+    expect(() => validateProps({ ...valid, ...keys })).toThrow(/publicKey must be a PEM public key.*openssl pkey/);
+  });
+
+  it.each([
+    { additionalPublicKeys: pem },
+    { additionalPublicKeys: null },
+    { additionalPublicKeys: ['abc'] },
+    { additionalPublicKeys: [[pem]] },
+    { additionalPublicKeys: [Buffer.from(pem)] },
+  ])('rejects %j', (keys) => {
+    expect(() => validateProps({ ...valid, publicKey: pem, ...keys })).toThrow(
+      /additionalPublicKeys must be an array of PEM public key/
+    );
+  });
+
+  it.each([
+    ['publicKey', privateKey],
+    ['additionalPublicKeys', [pem, privateKey]],
+    ['additionalPublicKeys', [[privateKey]]],
+    ['privateKey', privateKey],
+  ])('rejects a private key in %s without printing it', (name, value) => {
+    const readError = () => {
+      try {
+        validateProps({ ...valid, [name]: value });
+      } catch (error) {
+        return String(error);
+      }
+      return '';
+    };
+    expect(readError()).toContain(`${name} holds a private key`);
+    expect(readError()).not.toContain(privateKey.split('\n')[1]);
   });
 
   it('rejects serverPathMode with a pointer to the JS option', () => {
     expect(() => validateProps({ ...valid, serverPathMode: 'aether' })).toThrow(/codePush\(\{ serverPathMode/);
+  });
+});
+
+describe('propWarnings', () => {
+  it('has no warning for known props with a value', () => {
+    expect(propWarnings({ ...valid, publicKey: pem, additionalPublicKeys: [pem] })).toEqual([]);
+  });
+
+  it('names a prop the plugin does not know', () => {
+    expect(propWarnings({ ...valid, additionalPublicKey: pem })).toEqual([
+      expect.stringMatching(/"additionalPublicKey".*Expo still embeds its value/),
+    ]);
+  });
+
+  it('names a key prop that is set but undefined', () => {
+    expect(propWarnings({ ...valid, publicKey: undefined, additionalPublicKeys: undefined })).toEqual([
+      expect.stringContaining('publicKey is undefined'),
+      expect.stringContaining('additionalPublicKeys is undefined'),
+    ]);
   });
 });

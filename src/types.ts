@@ -3,4 +3,5 @@ export interface AetherCodePushPluginProps {
   androidDeploymentKey: string;
   serverUrl?: string;
   publicKey?: string;
+  additionalPublicKeys?: (string | undefined)[];
 }

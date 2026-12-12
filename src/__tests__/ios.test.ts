@@ -8,26 +8,49 @@ const props = { iosDeploymentKey: 'ios-key', androidDeploymentKey: 'android-key'
 
 describe('setCodePushInfoPlist', () => {
   it('writes the deployment key', () => {
-    const result = setCodePushInfoPlist({}, props);
+    const result = setCodePushInfoPlist({}, props, undefined);
     expect(result.CodePushDeploymentKey).toBe('ios-key');
     expect(result.CodePushServerURL).toBeUndefined();
   });
 
   it('writes the server URL when provided', () => {
-    const result = setCodePushInfoPlist({}, { ...props, serverUrl: 'https://staging.example.com' });
+    const staging = { ...props, serverUrl: 'https://staging.example.com' };
+    const result = setCodePushInfoPlist({}, staging, undefined);
     expect(result.CodePushServerURL).toBe('https://staging.example.com');
   });
 
   it('preserves existing entries', () => {
-    const result = setCodePushInfoPlist({ CFBundleName: 'App' }, props);
+    const result = setCodePushInfoPlist({ CFBundleName: 'App' }, props, undefined);
     expect(result.CFBundleName).toBe('App');
   });
 
-  it('writes the public key when provided', () => {
-    const pem = '-----BEGIN PUBLIC KEY-----\nabc\n-----END PUBLIC KEY-----';
-    const result = setCodePushInfoPlist({}, { ...props, publicKey: pem });
-    expect(result.CodePushPublicKey).toBe(pem);
+  it('writes a single key to CodePushPublicKey only', () => {
+    const result = setCodePushInfoPlist({}, props, { primary: 'first', additional: [] });
+    expect(result.CodePushPublicKey).toBe('first');
+    expect(result).not.toHaveProperty('AetherAdditionalPublicKeys');
   });
+
+  it('writes additional keys as an array and replaces an earlier one', () => {
+    const result = setCodePushInfoPlist({ AetherAdditionalPublicKeys: ['old'] }, props, {
+      primary: 'first',
+      additional: ['second', 'third'],
+    });
+    expect(result.CodePushPublicKey).toBe('first');
+    expect(result.AetherAdditionalPublicKeys).toEqual(['second', 'third']);
+  });
+
+  it('leaves CodePushPublicKey alone without keys', () => {
+    expect(setCodePushInfoPlist({ CodePushPublicKey: 'own' }, props, undefined).CodePushPublicKey).toBe('own');
+  });
+
+  it.each([{ keys: undefined }, { keys: { primary: 'first', additional: [] } }])(
+    'rejects additional keys left by an earlier prebuild with %j',
+    ({ keys }) => {
+      expect(() => setCodePushInfoPlist({ AetherAdditionalPublicKeys: ['old'] }, props, keys)).toThrow(
+        /Info\.plist still has AetherAdditionalPublicKeys.*prebuild --clean/
+      );
+    }
+  );
 });
 
 describe.each(['AppDelegate-sdk53.swift', 'AppDelegate-sdk57.swift'])(

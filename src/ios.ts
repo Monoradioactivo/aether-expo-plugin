@@ -2,10 +2,15 @@ import type { InfoPlist } from 'expo/config-plugins';
 
 import { AetherPluginError } from './errors';
 import type { AetherCodePushPluginProps } from './types';
+import {
+  ADDITIONAL_PUBLIC_KEYS_ENTRY,
+  leftoverEntryError,
+  PUBLIC_KEY_ENTRY,
+  type VerificationKeys,
+} from './verificationKeys';
 
 const DEPLOYMENT_KEY_PLIST_KEY = 'CodePushDeploymentKey';
 const SERVER_URL_PLIST_KEY = 'CodePushServerURL';
-const PUBLIC_KEY_PLIST_KEY = 'CodePushPublicKey';
 
 const IMPORT_ANCHOR = 'import React\n';
 const CODEPUSH_IMPORT = 'import CodePush';
@@ -14,14 +19,20 @@ const CODEPUSH_BUNDLE_URL = 'return CodePush.bundleURL()';
 
 export function setCodePushInfoPlist(
   infoPlist: InfoPlist,
-  props: AetherCodePushPluginProps
+  props: AetherCodePushPluginProps,
+  keys: VerificationKeys | undefined
 ): InfoPlist {
   const next: InfoPlist = { ...infoPlist, [DEPLOYMENT_KEY_PLIST_KEY]: props.iosDeploymentKey };
   if (props.serverUrl !== undefined) {
     next[SERVER_URL_PLIST_KEY] = props.serverUrl;
   }
-  if (props.publicKey !== undefined) {
-    next[PUBLIC_KEY_PLIST_KEY] = props.publicKey;
+  if (keys !== undefined) {
+    next[PUBLIC_KEY_ENTRY] = keys.primary;
+  }
+  if (keys !== undefined && keys.additional.length > 0) {
+    next[ADDITIONAL_PUBLIC_KEYS_ENTRY] = keys.additional;
+  } else if (next[ADDITIONAL_PUBLIC_KEYS_ENTRY] !== undefined) {
+    throw leftoverEntryError(ADDITIONAL_PUBLIC_KEYS_ENTRY, 'Info.plist', 'additionalPublicKeys');
   }
   return next;
 }

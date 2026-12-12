@@ -69,6 +69,21 @@ Use `MyApp-Android` for the Android folder.
 
 Signed updates require the matching public key in the app config (`publicKey` prop of this plugin).
 
+### Signing with two keys
+
+To add an ML-DSA-65 key to an app that already verifies an RSA key, keep this order. A build that holds both keys rejects every release that was signed with RSA alone.
+
+1. Sign every release with both private keys. Installed apps keep verifying the RSA signature. This needs CLI 0.17.0 or newer on Node.js 24.6.0 or newer:
+
+   ```sh
+   aether release MyApp-iOS build/CodePush 1.2.0 -d Staging --privateKeyPath keys/rsa.pem --privateKeyPath keys/mldsa.pem
+   ```
+
+2. Publish two of these releases, with changed content, to every binary version the new build will use. The second one gives the first a rollback target.
+3. Add the ML-DSA-65 public key to the `additionalPublicKeys` prop, keep the RSA key in `publicKey`, and ship the build.
+
+Keep signing with both keys for as long as an installed app holds the RSA key.
+
 ## 3. Verify on a device
 
 Run the release build, then watch the update arrive with `aether debug ios` or `aether debug android`. Promote each app to Production once Staging looks good:
