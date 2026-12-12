@@ -1,6 +1,7 @@
 import {
   type ConfigPlugin,
   createRunOncePlugin,
+  WarningAggregator,
   withAppBuildGradle,
   withAppDelegate,
   withInfoPlist,
@@ -12,8 +13,10 @@ import { modifyAppBuildGradle, modifyMainApplication, setCodePushStrings } from 
 import { AetherPluginError } from './errors';
 import { modifyAppDelegate, setCodePushInfoPlist } from './ios';
 import { assertExpoUpdatesInactive } from './expoUpdates';
-import { validateProps } from './props';
+import { findInstalledSdk } from './installedSdk';
+import { propWarnings, validateProps } from './props';
 import type { AetherCodePushPluginProps } from './types';
+import { resolveVerificationKeys } from './verificationKeys';
 
 const pkg: { name: string; version: string } = require('../package.json');
 
@@ -22,7 +25,9 @@ const withAetherCodePush: ConfigPlugin<AetherCodePushPluginProps> = (config, raw
   assertExpoUpdatesInactive(config._internal?.projectRoot, config.updates?.enabled);
 
   config = withInfoPlist(config, (c) => {
-    c.modResults = setCodePushInfoPlist(c.modResults, props);
+    propWarnings(rawProps).forEach((warning) => WarningAggregator.addWarningIOS(pkg.name, warning));
+    const keys = resolveVerificationKeys(props, c.modRequest.projectRoot);
+    c.modResults = setCodePushInfoPlist(c.modResults, props, keys);
     return c;
   });
 
@@ -37,7 +42,9 @@ const withAetherCodePush: ConfigPlugin<AetherCodePushPluginProps> = (config, raw
   });
 
   config = withStringsXml(config, (c) => {
-    c.modResults = setCodePushStrings(c.modResults, props);
+    propWarnings(rawProps).forEach((warning) => WarningAggregator.addWarningAndroid(pkg.name, warning));
+    const keys = resolveVerificationKeys(props, c.modRequest.projectRoot);
+    c.modResults = setCodePushStrings(c.modResults, props, keys);
     return c;
   });
 
@@ -47,7 +54,8 @@ const withAetherCodePush: ConfigPlugin<AetherCodePushPluginProps> = (config, raw
         `Expected a Groovy app/build.gradle but found ${c.modResults.language}. Apply codepush.gradle from @aetherpush/react-native-code-push manually.`
       );
     }
-    c.modResults.contents = modifyAppBuildGradle(c.modResults.contents);
+    const sdk = findInstalledSdk(c.modRequest.projectRoot);
+    c.modResults.contents = modifyAppBuildGradle(c.modResults.contents, sdk?.pathFromProjectRoot);
     return c;
   });
 

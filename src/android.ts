@@ -1,14 +1,28 @@
 import { AndroidConfig } from 'expo/config-plugins';
 
 import { AetherPluginError } from './errors';
+import { SDK_PACKAGE } from './installedSdk';
 import type { AetherCodePushPluginProps } from './types';
+import {
+  ADDITIONAL_PUBLIC_KEYS_ENTRY,
+  leftoverEntryError,
+  PUBLIC_KEY_ENTRY,
+  type VerificationKeys,
+} from './verificationKeys';
 
-type ResourceXML = AndroidConfig.Resources.ResourceXML;
+interface StringArrayXML {
+  $: { name: string; translatable?: string };
+  item?: string[];
+}
+type ResourceXML = AndroidConfig.Resources.ResourceXML & {
+  resources: { 'string-array'?: StringArrayXML[] };
+};
 type ResourceItemXML = AndroidConfig.Resources.ResourceItemXML;
 
 const DEPLOYMENT_KEY_RESOURCE = 'CodePushDeploymentKey';
 const SERVER_URL_RESOURCE = 'CodePushServerUrl';
-const PUBLIC_KEY_RESOURCE = 'CodePushPublicKey';
+const PUBLIC_KEY_RESOURCES = [PUBLIC_KEY_ENTRY, 'AetherPublicKey'];
+const PEM_WITH_LOST_LINE_BREAKS = /-----BEGIN PUBLIC KEY-----r?n/;
 
 const CODEPUSH_IMPORT = 'import com.microsoft.codepush.react.CodePush';
 const IMPORT_ANCHOR = 'import com.facebook.react.PackageList\n';
@@ -28,16 +42,44 @@ function moduleConfigString(name: string, value: string): ResourceItemXML {
 
 export function setCodePushStrings(
   resources: ResourceXML,
-  props: AetherCodePushPluginProps
+  props: AetherCodePushPluginProps,
+  keys: VerificationKeys | undefined
 ): ResourceXML {
   const items = [moduleConfigString(DEPLOYMENT_KEY_RESOURCE, props.androidDeploymentKey)];
   if (props.serverUrl !== undefined) {
     items.push(moduleConfigString(SERVER_URL_RESOURCE, props.serverUrl));
   }
-  if (props.publicKey !== undefined) {
-    items.push(moduleConfigString(PUBLIC_KEY_RESOURCE, props.publicKey));
+  if (keys !== undefined) {
+    items.push(moduleConfigString(PUBLIC_KEY_ENTRY, keys.primary));
+  } else {
+    const damagedKey = resources.resources.string?.find(
+      (item) => PUBLIC_KEY_RESOURCES.includes(item.$.name) && PEM_WITH_LOST_LINE_BREAKS.test(item._)
+    );
+    if (damagedKey !== undefined) {
+      throw leftoverEntryError(damagedKey.$.name, 'strings.xml', 'publicKey');
+    }
   }
-  return AndroidConfig.Strings.setStringItem(items, resources);
+  const next: ResourceXML = AndroidConfig.Strings.setStringItem(items, resources);
+  return setAdditionalPublicKeys(next, keys?.additional ?? []);
+}
+
+function setAdditionalPublicKeys(resources: ResourceXML, pems: string[]): ResourceXML {
+  const arrays = resources.resources['string-array'] ?? [];
+  const otherArrays = arrays.filter((array) => array.$.name !== ADDITIONAL_PUBLIC_KEYS_ENTRY);
+  if (pems.length > 0) {
+    const entry: StringArrayXML = {
+      $: { name: ADDITIONAL_PUBLIC_KEYS_ENTRY, translatable: 'false' },
+      item: pems.map(escapeLineBreaks),
+    };
+    resources.resources['string-array'] = [...otherArrays, entry];
+  } else if (otherArrays.length < arrays.length) {
+    throw leftoverEntryError(ADDITIONAL_PUBLIC_KEYS_ENTRY, 'strings.xml', 'additionalPublicKeys');
+  }
+  return resources;
+}
+
+function escapeLineBreaks(pem: string): string {
+  return pem.replace(/\n/g, '\\n');
 }
 
 export function modifyMainApplication(contents: string): string {
@@ -64,15 +106,20 @@ export function modifyMainApplication(contents: string): string {
   );
 }
 
-const CODEPUSH_GRADLE_APPLY =
-  'apply from: "../../node_modules/@aetherpush/react-native-code-push/android/codepush.gradle"';
+const APPLY_LINE_FROM_PLUGIN =
+  /^apply from: "(?:\.\.\/)+node_modules\/@aetherpush\/react-native-code-push\/android\/codepush\.gradle"$/m;
 
-export function modifyAppBuildGradle(contents: string): string {
+export function modifyAppBuildGradle(contents: string, sdkPathFromProjectRoot: string | undefined): string {
+  const sdkPath = sdkPathFromProjectRoot ?? `node_modules/${SDK_PACKAGE}`;
+  const applyLine = `apply from: "../../${sdkPath}/android/codepush.gradle"`;
+  if (sdkPathFromProjectRoot !== undefined && APPLY_LINE_FROM_PLUGIN.test(contents)) {
+    return contents.replace(APPLY_LINE_FROM_PLUGIN, applyLine);
+  }
   if (contents.includes('codepush.gradle')) {
     return contents;
   }
   const separator = contents.endsWith('\n') ? '' : '\n';
-  return `${contents}${separator}\n${CODEPUSH_GRADLE_APPLY}\n`;
+  return `${contents}${separator}\n${applyLine}\n`;
 }
 
 function injectFactory(contents: string): string {
