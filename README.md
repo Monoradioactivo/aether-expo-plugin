@@ -5,7 +5,7 @@ Expo config plugin for [@aetherpush/react-native-code-push](https://www.npmjs.co
 ## Requirements
 
 - `@aetherpush/react-native-code-push` 1.2.1 or newer. Older versions send a broken header through the strict fetch that Expo ships, so update checks fail.
-- Expo SDK 53 or newer. The native SDK itself supports React Native 0.76 and newer, but this plugin needs the Swift AppDelegate template that Expo introduced in SDK 53. On older projects, follow the manual setup in the [@aetherpush/react-native-code-push](https://www.npmjs.com/package/@aetherpush/react-native-code-push) README instead.
+- Expo SDK 53 or newer. Prebuild is tested on SDK 53 to 58. On SDK 58, use `@aetherpush/react-native-code-push` 1.6.0 or newer, the first release tested on its React Native version, 0.88, and leave `experiments.swiftPackageManager` off: the SDK installs through CocoaPods only. The native SDK itself supports React Native 0.76 and newer, but this plugin needs the Swift AppDelegate template that Expo introduced in SDK 53. On older projects, follow the manual setup in the [@aetherpush/react-native-code-push](https://www.npmjs.com/package/@aetherpush/react-native-code-push) README instead.
 - A development build or a prebuild workflow. The plugin changes native files, so it does not work in Expo Go.
 - expo-updates must not be active. Aether and expo-updates both want to control which JS bundle the app loads, and they cannot do that at the same time. Uninstall expo-updates, or set `updates.enabled` to `false` in your app config. Prebuild fails with a clear error if an active expo-updates install is found.
 
@@ -78,7 +78,7 @@ Prebuild fails when a key is not valid, and when the keys need SDK 1.4.0 or 1.5.
 
 To remove a key, delete it from the props and run `npx expo prebuild --clean`. This only changes the builds you make afterwards. Keep signing with the private key for as long as an installed app holds its public key.
 
-Without `--clean`, Expo SDK 53 to 56 reuse the native folders they find, and so does SDK 57 with `--no-clean`. A prebuild that reuses them fails when `AetherAdditionalPublicKeys` is still there but the prop is gone, and on Android also when the old `CodePushPublicKey` is. On iOS an old `CodePushPublicKey` stays in `Info.plist` without an error, and the app keeps verifying with it.
+Without `--clean`, Expo SDK 53 to 56 reuse the native folders they find, and so do SDK 57 and 58 with `--no-clean`. A prebuild that reuses them fails when `AetherAdditionalPublicKeys` is still there but the prop is gone, and on Android up to SDK 57 also when the old `CodePushPublicKey` is. On iOS, and on Android with SDK 58, an old `CodePushPublicKey` stays without an error, and the app keeps verifying with it.
 
 ### Where is serverPathMode?
 

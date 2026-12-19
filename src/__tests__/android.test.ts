@@ -71,15 +71,29 @@ describe('setCodePushStrings', () => {
   });
 
   it.each([
+    ['CodePushPublicKey', 'n', pem.replace(/\n/g, 'n')],
+    ['CodePushPublicKey', 'rn', pem.replace(/\n/g, 'rn')],
+    ['AetherPublicKey', 'n', pem.replace(/\n/g, 'n')],
+  ])('rejects a leftover %s whose line breaks Expo before SDK 58 read back as %s', (name, _breaks, text) => {
+    const leftover = { resources: { string: [{ $: { name }, _: text }] } };
+    expect(() => setCodePushStrings(leftover, props, undefined)).toThrow(
+      new RegExp(`strings\\.xml still has ${name}.*prebuild --clean`)
+    );
+  });
+
+  it.each([
     ['CodePushPublicKey', 'LF', pem],
     ['CodePushPublicKey', 'CRLF', pem.replace(/\n/g, '\r\n')],
     ['AetherPublicKey', 'LF', pem],
-  ])('rejects a leftover %s with %s line breaks, which Expo reads back damaged', async (name, _breaks, text) => {
-    const leftover = { resources: { string: [{ $: { name }, _: text }] } };
-    const reread = await writeAndReread(makeStringsPath(), leftover);
-    expect(() => setCodePushStrings(reread, props, undefined)).toThrow(
-      new RegExp(`strings\\.xml still has ${name}.*prebuild --clean`)
-    );
+  ])('never passes on a damaged %s with %s line breaks that the installed Expo read', async (name, _breaks, text) => {
+    const leftover = { $: { name }, _: text };
+    const reread = await writeAndReread(makeStringsPath(), { resources: { string: [{ ...leftover }] } });
+    const prebuild = () => setCodePushStrings(reread, props, undefined).resources.string;
+    if (reread.resources.string?.[0]?._ === text) {
+      expect(prebuild()).toContainEqual(leftover);
+    } else {
+      expect(prebuild).toThrow(new RegExp(`strings\\.xml still has ${name}.*prebuild --clean`));
+    }
   });
 
   it('leaves a public key that belongs to something else alone', async () => {
@@ -137,41 +151,44 @@ describe.each(['MainApplication-sdk53.kt', 'MainApplication-sdk54.kt'])(
   }
 );
 
-describe('modifyMainApplication on factory template MainApplication-sdk57.kt', () => {
-  const source = fixture('MainApplication-sdk57.kt');
+describe.each(['MainApplication-sdk57.kt', 'MainApplication-sdk58.kt'])(
+  'modifyMainApplication on factory template %s',
+  (name) => {
+    const source = fixture(name);
 
-  it('adds the CodePush import', () => {
-    const result = modifyMainApplication(source);
-    expect(result).toContain(
-      'import com.facebook.react.PackageList\nimport com.microsoft.codepush.react.CodePush\n'
-    );
-  });
+    it('adds the CodePush import', () => {
+      const result = modifyMainApplication(source);
+      expect(result).toContain(
+        'import com.facebook.react.PackageList\nimport com.microsoft.codepush.react.CodePush\n'
+      );
+    });
 
-  it('passes jsBundleFilePath after the package list argument', () => {
-    const result = modifyMainApplication(source);
-    expect(result).toContain('        },\n      jsBundleFilePath = CodePush.getJSBundleFile()\n    )');
-    const packageListIndex = result.indexOf('PackageList(this).packages');
-    const bundleArgIndex = result.indexOf('jsBundleFilePath = CodePush.getJSBundleFile()');
-    expect(packageListIndex).toBeGreaterThan(-1);
-    expect(bundleArgIndex).toBeGreaterThan(packageListIndex);
-  });
+    it('passes jsBundleFilePath after the package list argument', () => {
+      const result = modifyMainApplication(source);
+      expect(result).toContain('        },\n      jsBundleFilePath = CodePush.getJSBundleFile()\n    )');
+      const packageListIndex = result.indexOf('PackageList(this).packages');
+      const bundleArgIndex = result.indexOf('jsBundleFilePath = CodePush.getJSBundleFile()');
+      expect(packageListIndex).toBeGreaterThan(-1);
+      expect(bundleArgIndex).toBeGreaterThan(packageListIndex);
+    });
 
-  it('is idempotent', () => {
-    const once = modifyMainApplication(source);
-    expect(modifyMainApplication(once)).toBe(once);
-  });
+    it('is idempotent', () => {
+      const once = modifyMainApplication(source);
+      expect(modifyMainApplication(once)).toBe(once);
+    });
 
-  it('throws when jsBundleFilePath is already set', () => {
-    const conflicting = source.replace(
-      'context = applicationContext,',
-      'context = applicationContext,\n      jsBundleFilePath = "custom",'
-    );
-    expect(() => modifyMainApplication(conflicting)).toThrow(/already passes jsBundleFilePath/);
-  });
-});
+    it('throws when jsBundleFilePath is already set', () => {
+      const conflicting = source.replace(
+        'context = applicationContext,',
+        'context = applicationContext,\n      jsBundleFilePath = "custom",'
+      );
+      expect(() => modifyMainApplication(conflicting)).toThrow(/already passes jsBundleFilePath/);
+    });
+  }
+);
 
-describe('modifyAppBuildGradle', () => {
-  const source = fixture('app-build.gradle-sdk57');
+describe.each(['app-build.gradle-sdk57', 'app-build.gradle-sdk58'])('modifyAppBuildGradle on %s', (name) => {
+  const source = fixture(name);
 
   it('appends the codepush.gradle apply line', () => {
     const result = modifyAppBuildGradle(source, undefined);
