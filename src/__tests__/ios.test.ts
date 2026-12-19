@@ -53,7 +53,7 @@ describe('setCodePushInfoPlist', () => {
   );
 });
 
-describe.each(['AppDelegate-sdk53.swift', 'AppDelegate-sdk57.swift'])(
+describe.each(['AppDelegate-sdk53.swift', 'AppDelegate-sdk57.swift', 'AppDelegate-sdk58.swift'])(
   'modifyAppDelegate on %s',
   (name) => {
     const source = fixture(name);

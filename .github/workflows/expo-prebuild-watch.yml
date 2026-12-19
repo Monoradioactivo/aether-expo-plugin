@@ -1,0 +1,58 @@
+name: Expo prebuild watch
+
+on:
+  schedule:
+    - cron: "52 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: expo-prebuild-watch
+  cancel-in-progress: false
+
+jobs:
+  prebuild:
+    name: Prebuild on npm's latest Expo SDK
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Prebuild a clean app with this plugin
+        run: node scripts/check-expo-prebuild.mjs
+
+  alert:
+    name: Alert on a failed Expo check
+    needs: prebuild
+    if: ${{ always() && needs.prebuild.result != 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Post to the ops channel
+        env:
+          WEBHOOK_URL: ${{ secrets.DISCORD_OPS_WEBHOOK_URL }}
+          REPOSITORY: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          text="The Expo SDK check of $REPOSITORY did not pass. The run says why: $RUN_URL"
+          if [ -z "$WEBHOOK_URL" ]; then
+            echo "::error::DISCORD_OPS_WEBHOOK_URL is not set; $text"
+            exit 1
+          fi
+          payload=$(jq -n --arg text "$text" '{content: $text, allowed_mentions: {parse: []}}')
+          curl --fail --silent --show-error --max-time 20 --output /dev/null --write-out 'Discord answered %{http_code}\n' \
+            -H 'Content-Type: application/json' -H 'User-Agent: AetherOps/1.0' \
+            --data "$payload" "${WEBHOOK_URL}?wait=true"

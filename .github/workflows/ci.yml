@@ -66,6 +66,9 @@ jobs:
       - name: Release auto-merge gate tests
         run: node --test scripts/release-auto-merge-gate.test.mjs scripts/check-release-auto-merge.test.mjs
 
+      - name: Expo prebuild watch tests
+        run: node --test scripts/expo-prebuild-watch.test.mjs
+
       - name: Behind bot tests
         run: node --test scripts/behind-bot.test.mjs
 

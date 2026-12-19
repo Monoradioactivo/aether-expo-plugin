@@ -8,6 +8,12 @@ import { WarningAggregator } from 'expo/config-plugins';
 import withAetherCodePush from '..';
 import { ML_DSA_65_PEM } from './fixtures/mlDsaPublicKeys';
 
+jest.mock('expo/config-plugins', () => {
+  const actual = jest.requireActual('expo/config-plugins');
+  const warnings = { addWarningIOS: jest.fn(), addWarningAndroid: jest.fn() };
+  return { ...actual, WarningAggregator: { ...actual.WarningAggregator, ...warnings } };
+});
+
 const SDK = '@aetherpush/react-native-code-push';
 const deploymentKeys = { iosDeploymentKey: 'ios-key', androidDeploymentKey: 'android-key' };
 const makeRsaKeys = (modulusLength: number) =>
@@ -45,15 +51,10 @@ async function runMod(platform: 'ios' | 'android', name: string, props: object, 
 
 describe('withAetherCodePush', () => {
   const keys = { publicKey: rsa.publicKey, additionalPublicKeys: [ML_DSA_65_PEM] };
-  let iosWarnings: jest.SpyInstance;
-  let androidWarnings: jest.SpyInstance;
+  const iosWarnings = jest.mocked(WarningAggregator.addWarningIOS);
+  const androidWarnings = jest.mocked(WarningAggregator.addWarningAndroid);
 
-  beforeEach(() => {
-    iosWarnings = jest.spyOn(WarningAggregator, 'addWarningIOS').mockImplementation();
-    androidWarnings = jest.spyOn(WarningAggregator, 'addWarningAndroid').mockImplementation();
-  });
-
-  afterEach(() => jest.restoreAllMocks());
+  beforeEach(() => jest.clearAllMocks());
 
   it('writes the keys to Info.plist', async () => {
     const infoPlist = await runMod('ios', 'infoPlist', keys, {});
